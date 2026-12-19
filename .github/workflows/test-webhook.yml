@@ -1,0 +1,16 @@
+name: Test Discord Webhook
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send Test Message
+        env:
+          WEBHOOK: ${{ secrets.INSTAGRAM_WEBHOOK_URL }}
+        run: |
+          curl -f -H "Content-Type: application/json" \
+          -d '{"content":"✅ Instagram 알림 봇 웹훅 연결 테스트 성공!"}' \
+          "$WEBHOOK"
