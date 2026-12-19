@@ -1,0 +1,39 @@
+name: Instagram Notification
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run notification bot
+        env:
+          INSTAGRAM_RSS_URL: ${{ secrets.INSTAGRAM_RSS_URL }}
+          INSTAGRAM_WEBHOOK_URL: ${{ secrets.INSTAGRAM_WEBHOOK_URL }}
+        run: python main.py
+
+      - name: Save notification history
+        run: |
+          git config user.name "Instagram Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add last_seen.json
+          git diff --cached --quiet || git commit -m "Update Instagram notification history"
+          git push
