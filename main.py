@@ -1,9 +1,10 @@
+
 import os
 import json
-import re
 import html
 import feedparser
 import requests
+from html.parser import HTMLParser
 
 RSS_URL = os.environ["INSTAGRAM_RSS_URL"]
 WEBHOOK_URL = os.environ["INSTAGRAM_WEBHOOK_URL"]
@@ -11,19 +12,61 @@ WEBHOOK_URL = os.environ["INSTAGRAM_WEBHOOK_URL"]
 STATE_FILE = "last_seen.json"
 
 
+class ImageParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.images = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+
+        if tag == "img":
+            for key in ("src", "data-src", "data-original"):
+                value = attrs.get(key)
+                if value:
+                    self.images.append(value)
+                    break
+
+            srcset = attrs.get("srcset")
+            if srcset and not self.images:
+                self.images.append(
+                    srcset.split(",")[0].strip().split()[0]
+                )
+
+
 def get_image(entry):
+    # 1. Media content
     for media in entry.get("media_content", []):
         if media.get("url"):
             return media["url"]
 
+    # 2. Media thumbnail
     for media in entry.get("media_thumbnail", []):
         if media.get("url"):
             return media["url"]
 
-    content = entry.get("summary", "")
-    match = re.search(r'<img[^>]+src=["\']([^"\']+)', content)
+    # 3. RSS enclosure / links
+    for media in entry.get("links", []):
+        if media.get("type", "").startswith("image/"):
+            return media.get("href")
 
-    return match.group(1) if match else None
+    # 4. Content
+    for item in entry.get("content", []):
+        parser = ImageParser()
+        parser.feed(item.get("value", ""))
+
+        if parser.images:
+            return html.unescape(parser.images[0])
+
+    # 5. Summary / Description
+    for field in ("summary", "description"):
+        parser = ImageParser()
+        parser.feed(entry.get(field, ""))
+
+        if parser.images:
+            return html.unescape(parser.images[0])
+
+    return None
 
 
 def send_notification(entry):
@@ -43,6 +86,9 @@ def send_notification(entry):
 
     if image:
         embed["image"] = {"url": image}
+        print("이미지 발견:", image)
+    else:
+        print("이미지 없음:", title)
 
     response = requests.post(
         WEBHOOK_URL,
@@ -62,7 +108,7 @@ def main():
     entries = feed.entries
 
     if os.path.exists(STATE_FILE):
-        with open(STATE_FILE, "r") as f:
+        with open(STATE_FILE, "r", encoding="utf-8") as f:
             seen = set(json.load(f).get("ids", []))
 
         new_entries = [
@@ -84,8 +130,8 @@ def main():
         for entry in entries[:50]
     ]
 
-    with open(STATE_FILE, "w") as f:
-        json.dump({"ids": ids}, f)
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        json.dump({"ids": ids}, f, ensure_ascii=False)
 
 
 if __name__ == "__main__":
